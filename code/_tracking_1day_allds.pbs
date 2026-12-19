@@ -34,12 +34,12 @@ mkdir -p "${WPMIP_TRACKING_ROOT}_${projection}"
 # Forecast input and grid remain projection-specific, using Python defaults.
 # Retracking uses the selected reference dataset's projected SLP archive.
 AC_ROOT=/glade/work/mingshiy/AC_Tracking/1940-2025/alexcrawford0927-cyclonetracking-461c83b
-export WPMIP_ERA5_SLP_GLOB="${WPMIP_ERA5_SLP_GLOB:-$AC_ROOT/SLP_projected_${DATASET}/monthly_EASE2_${projection}_100km_msl_Hourly_*.nc}"
+export WPMIP_DATASET_SLP_GLOB="${WPMIP_DATASET_SLP_GLOB:-$AC_ROOT/SLP_projected_${DATASET}/monthly_EASE2_${projection}_100km_msl_Hourly_*.nc}"
 for file in "$WPMIP_REFERENCE_TRACKS" "$WPMIP_REFERENCE_INDEX"; do
     [[ -f "$file" ]] || { echo "Missing reference file: $file" >&2; exit 1; }
 done
-if ! compgen -G "$WPMIP_ERA5_SLP_GLOB" >/dev/null; then
-    echo "No retracking input matches: $WPMIP_ERA5_SLP_GLOB" >&2; exit 1
+if ! compgen -G "$WPMIP_DATASET_SLP_GLOB" >/dev/null; then
+    echo "No retracking input matches: $WPMIP_DATASET_SLP_GLOB" >&2; exit 1
 fi
 minima_kernel_shape=square
 min_filter_size=5

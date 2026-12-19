@@ -29,7 +29,7 @@ Paths, reference datasets, and model selection can be configured without changin
 | `DATASET` | Reference reanalysis dataset: `ERA5`, `JRA3Q`, or `MERRA2`. |
 | `PROJECTION` | Projection identifier used by the PBS scripts. |
 | `WPMIP_DATA_ROOT` | Root for source inputs and default tracking output. |
-| `WPMIP_TRACKING_ROOT` | Destination for per-cyclone CSVs and compiled tracks. |
+| `WPMIP_TRACKING_ROOT` | Base destination for per-cyclone CSVs and compiled tracks; the projection identifier is automatically appended. |
 | `WPMIP_REFERENCE_TRACKS` | Original reference `tracks.txt` (four columns). |
 | `WPMIP_REFERENCE_INDEX` | Original reference `track_indices.txt`. |
 | `WPMIP_PROJECTION_FILE` | 100-km projection/terrain/grid-distance NetCDF file. |

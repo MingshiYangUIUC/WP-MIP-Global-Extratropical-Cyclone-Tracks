@@ -24,7 +24,7 @@ COLS = ('time', 'original_step_index', 'track_step', 'lat', 'lon', 'value')
 
 PROJECTION_EXPORT_NAMES = {
     'N0': 'NH_v0',
-    #'N0_new': 'NH_v1',
+    'N0_new': 'NH_v1',
     'S0_new': 'SH_v1',
 }
 
