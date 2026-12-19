@@ -55,6 +55,8 @@ The projection files used in this release are provided in `data/_projection/`. T
 
 **Dataset citation:** Yang, M., & Wang, Z. (2026). *WP-MIP Global Extratropical Cyclone Tracks* (Version 1.1.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25405125
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25405125.svg)](https://doi.org/10.5281/zenodo.25405125)
+
 **Previous release (Version 1.0.0):** Yang, M., & Wang, Z. (2026). *WP-MIP Northern Hemisphere Extratropical Cyclone Tracks* (Version 1.0.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25076937
 
 **Repository:** [https://github.com/MingshiYangUIUC/WP-MIP-Global-Extratropical-Cyclone-Tracks](https://github.com/MingshiYangUIUC/WP-MIP-Global-Extratropical-Cyclone-Tracks)
