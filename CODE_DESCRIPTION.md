@@ -16,7 +16,7 @@ The `code/` directory contains the source used to detect and link cyclone center
 
 The tracking algorithm identifies SLP minima within a 5×5 square neighborhood, requires a pressure difference of 750 Pa over 1,000 km, excludes elevations above 1,500 m and latitudes within 5° of the equator or outside the selected hemisphere, and uses a 900-km maximum search distance. The position predictor uses a 0.75 motion factor; for shifted starts, the first linking prediction uses the preceding displacement of the original reference cyclone, then subsequent predictions use newly tracked displacements.
 
-**Grid and preprocessing:** The original reference catalogs, reanalysis retracking, and model tracking are all based on SLP reprojected onto a **100-km polar projection grid**: the EASE2 North Polar grid (`NH_v0`) or its symmetric South Polar counterpart (`SH_v1`). Users must prepare the projected SLP fields and matching projection files before running the tracking scripts. Reprojection scripts are not included; refer to Crawford et al. (2021) and [Crawford's cyclone-tracking source, v13.2](https://github.com/alexcrawford0927/cyclonetracking/tree/v13.2) for the projection/preprocessing implementation and methodological background.
+**Grid and preprocessing:** The original reference catalogs, reanalysis retracking, and model tracking are all based on SLP reprojected onto a **100-km polar projection grid**: the EASE2 North Polar grid (`NH_v0`) or its symmetric South Polar counterpart (`SH_v1`). The projection files used in this release are provided in `data/_projection/`. Users must prepare projected SLP fields on the corresponding grid before running the tracking scripts. Reprojection scripts are not included; refer to Crawford et al. (2021) and [Crawford's cyclone-tracking source, v13.2](https://github.com/alexcrawford0927/cyclonetracking/tree/v13.2) for the projection/preprocessing implementation and methodological background.
 
 ## Inputs and dependencies
 
@@ -86,6 +86,11 @@ qsub -v DATASET=MERRA2,PROJECTION=S0_new code/_tracking_3day_allds.pbs
 Adjust the paths, PBS resource settings, and environment configuration as needed for the local computing system.
 
 Each tracker produces one CSV per reference cyclone; each organizer compiles these into `tracks.txt` and `track_indices.txt`-equivalent output files. After tracking and organization are complete, the track-packaging utility collects the compiled files into the released directory structure under `data/<dataset>_<grid>/`, organized by cadence, tracking configuration, genesis shift, and initialization mode.
+
+```
+python code/package_tracks.py --dataset ERA5 --projection N0 --output .
+python code/package_tracks.py --dataset MERRA2 --projection S0_new --output .
+```
 
 Source-data locations, the selected model list, and additional runs can be changed independently for each reference dataset, projection, and cadence. See [DATA_DESCRIPTION.md](DATA_DESCRIPTION.md) for the released output format.
 
