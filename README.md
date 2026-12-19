@@ -53,7 +53,7 @@ The projection files used in this release are provided in `data/_projection/`. T
 
 **Method:** Crawford, A. D., Schreiber, E. A. P., Sommer, N., Serreze, M. C., Stroeve, J. C., & Barber, D. G. (2021). *Sensitivity of Northern Hemisphere Cyclone Detection and Tracking Results to Fine Spatial and Temporal Resolution Using ERA5*. **Monthly Weather Review, 149**, 2581–2598. https://doi.org/10.1175/MWR-D-20-0417.1
 
-**Dataset citation:** Yang, M., & Wang, Z. (2026). *WP-MIP Global Extratropical Cyclone Tracks* (Version 1.1.0) [Data set]. Zenodo. <!-- Insert the Version 1.1.0 DOI when published. -->
+**Dataset citation:** Yang, M., & Wang, Z. (2026). *WP-MIP Global Extratropical Cyclone Tracks* (Version 1.1.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25405125
 
 **Previous release (Version 1.0.0):** Yang, M., & Wang, Z. (2026). *WP-MIP Northern Hemisphere Extratropical Cyclone Tracks* (Version 1.0.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25076937
 
