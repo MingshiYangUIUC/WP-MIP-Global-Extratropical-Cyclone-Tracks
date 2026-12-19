@@ -7,7 +7,7 @@ authors:
     given-names: "Mingshi"
   - family-names: "Wang"
     given-names: "Zhuo"
-version: 1.1.0
-doi: "10.5281/zenodo.25405125"
-url: "https://doi.org/10.5281/zenodo.25405125"
+version: 1.1.1
+doi: "10.5281/zenodo.25420868"
+url: "https://doi.org/10.5281/zenodo.25420868"
 repository-code: "https://github.com/MingshiYangUIUC/WP-MIP-Global-Extratropical-Cyclone-Tracks"
