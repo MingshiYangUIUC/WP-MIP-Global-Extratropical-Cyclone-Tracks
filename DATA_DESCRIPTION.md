@@ -42,34 +42,36 @@ The model's `_pm_`, `_ai_`, or `_hy_` suffix indicates physical, AI, or hybrid f
 
 ## Tracking configurations
 
-All supplied datasets use `mks_square-mfs_5-pm_3-gt_750`: a 5×5 square local-minimum filter, motion-prediction mode 3, and a 750-Pa pressure-difference threshold over 1,000 km. ERA5 reference generation, ERA5 retracking, and forecast tracking use the same **100-km EASE2 North Polar grid**.
+All supplied datasets use `mks_square-mfs_5-pm_3-gt_750`: a 5×5 square local-minimum filter, motion-prediction mode 3, and a 750-Pa pressure-difference threshold over 1,000 km. Reference generation, reanalysis retracking, and forecast tracking use the same **100-km polar projection grid** within each hemisphere: the EASE2 North Polar grid (`NH_v0`) or its symmetric South Polar counterpart (`SH_v1`).
+
+Tracking products are provided for three independent reference datasets: ERA5, JRA3Q, and MERRA2. The original reference catalogs are stored in `data/<dataset>_reference_<grid>/`, and the corresponding tracking products are stored in `data/<dataset>_<grid>/`.
 
 Each cadence provides shifts of **0, 6, 12, 18, and 24 h** and both initialization modes:
 
 | Mode | Forecast initialization selection |
 | --- | --- |
-| `fixed` | Latest eligible initialization preceding *original* ERA5 genesis, held constant across shifts. |
+| `fixed` | Latest eligible initialization preceding *original* reference cyclone genesis, held constant across shifts. |
 | `variable` | Latest eligible initialization preceding the *shifted* tracking start; may vary between shifts. |
-| `shared` | ERA5 retracking, which has no forecast initialization selection. |
+| `shared` | Reanalysis retracking, which has no forecast initialization selection. |
 
-The two forecast modes are equivalent at shift 0 h. ERA5 retracking is stored once per cadence, configuration, and shift. The reference-track identifier is shared across all products, independently of whether an individual model successfully detects the cyclone.
+The two forecast modes are equivalent at shift 0 h. Reanalysis retracking is stored once per reference dataset, grid, cadence, configuration, and shift. Within each reference dataset and grid, the reference-track identifier is shared across all corresponding products, independently of whether an individual model successfully detects the cyclone.
 
 ## Track and index formats
 
-**Model and ERA5-retracked `tracks.txt`:** six whitespace-separated columns without a header.
+**Model and reanalysis-retracked `tracks.txt`:** six whitespace-separated columns without a header.
 
 | Column | Name | Interpretation |
 | --- | --- | --- |
 | 1 | `time` | UTC valid time as `YYYYMMDDHH`. |
-| 2 | `original_step_index` | Forecast lead index (`n` = +6n h); for ERA5, analysis-sequence index instead. |
+| 2 | `original_step_index` | Forecast lead index (`n` = +6n h); for reanalysis, analysis-sequence index instead. |
 | 3 | `track_step` | Zero-based time step since tracking start, or a status code. |
-| 4–5 | `lat`, `lon` | Center latitude (°N) and longitude (°E, 0–360). |
+| 4–5 | `lat`, `lon` | Center latitude (°N, negative in the Southern Hemisphere) and longitude (°E, 0–360). |
 | 6 | `value` | Central SLP (Pa). |
 
-Model forecast lead 0 h is excluded; valid forecast leads are **+6 to +240 h**. Tracking samples are six-hourly. ERA5 retracking considers up to 40 six-hourly fields from the shifted tracking start; model tracks use the selected initialization's available leads. A tracked cyclone may continue beyond the end of its original reference track.
+Model forecast lead 0 h is excluded; valid forecast leads are **+6 to +240 h**. Tracking samples are six-hourly. Reanalysis retracking considers up to 40 six-hourly fields from the shifted tracking start; model tracks use the selected initialization's available leads. A tracked cyclone may continue beyond the end of its original reference track.
 
-**`track_indices.txt`:** two integer columns, `start` and `end`, identifying the half-open row interval `[start, end)` in `tracks.txt`. Reference cyclone ID `i` is implicitly the **zero-based row number `i`** in the index file. Each generated index file contains **1,396 reference IDs** in the present release.
+**`track_indices.txt`:** two integer columns, `start` and `end`, identifying the half-open row interval `[start, end)` in `tracks.txt`. Reference cyclone ID `i` is implicitly the **zero-based row number `i`** in the index file. The number of reference IDs depends on the reference dataset and grid and is identical across all corresponding tracking products.
 
-**Original ERA5 reference, `data/ERA5_reference/`:** `tracks.txt` has **four columns** (`time`, `lat`, `lon`, `SLP`) with SLP in **Pa**; its `track_indices.txt` uses the same half-open index convention. This reference catalog provides the original cyclone genesis times and search locations.
+**Original reanalysis reference, `data/<dataset>_reference_<grid>/`:** `tracks.txt` has **four columns** (`time`, `lat`, `lon`, `SLP`) with SLP in **Pa**; its `track_indices.txt` uses the same half-open index convention. Each reference catalog provides the original cyclone genesis times and search locations for the corresponding tracking products.
 
 If tracking cannot begin, one record contains a negative status in column 3: `-1` (no eligible center detected), `-2` (shifted reference point unavailable), or `-3` (required initialization, forecast lead, or analysis time unavailable). Status rows are not physical center observations. A successfully initiated track contains only the centers it was able to link.
