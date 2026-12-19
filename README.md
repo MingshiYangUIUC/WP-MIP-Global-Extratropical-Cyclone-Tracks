@@ -30,7 +30,7 @@ wpmip-cyclone-tracks/
 ├── code/                              # Tracking and track-organization source
 └── data/
     ├── _projection/                   # Projection grid files
-    │   ├── EASE2_SH_v1_100km_Projection.nc
+    │   ├── EASE2_NH_v0_100km_Projection.nc
     │   └── EASE2_SH_v1_100km_Projection.nc
     ├── <dataset>_reference_<grid>/    # Original reference catalog
     │   ├── tracks.txt
@@ -57,7 +57,7 @@ The projection files used in this release are provided in `data/_projection/`. T
 
 **Previous release (Version 1.0.0):** Yang, M., & Wang, Z. (2026). *WP-MIP Northern Hemisphere Extratropical Cyclone Tracks* (Version 1.0.0) [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25076937
 
-**Repository:** [https://github.com/MingshiYangUIUC/WP-MIP-Northern-Hemisphere-Extratropical-Cyclone-Track](https://github.com/MingshiYangUIUC/WP-MIP-Northern-Hemisphere-Extratropical-Cyclone-Track)
+**Repository:** [https://github.com/MingshiYangUIUC/WP-MIP-Global-Extratropical-Cyclone-Tracks](https://github.com/MingshiYangUIUC/WP-MIP-Global-Extratropical-Cyclone-Tracks)
 
 **Contact:** mingshi3@illinois.edu  
 **Data and documentation license:** [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)  
