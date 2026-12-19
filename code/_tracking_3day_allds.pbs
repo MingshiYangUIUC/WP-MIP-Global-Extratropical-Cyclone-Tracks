@@ -1,0 +1,80 @@
+#!/bin/bash -l
+#PBS -N tracking_3day_gt
+#PBS -l select=1:ncpus=5:mem=40GB
+#PBS -l walltime=12:00:00
+#PBS -q casper
+#PBS -j oe
+
+set -euo pipefail
+
+# Select reference dataset and projection independently (qsub -v DATASET=ERA5,PROJECTION=N0).
+DATASET=${DATASET:-JRA3Q}
+projection=${PROJECTION:-${PROJ:-S0_new}}
+PYTHON=/glade/u/home/mingshiy/miniconda3/bin/python
+CODE_ROOT=/glade/work/mingshiy/WPMIP/extratropical_cyclone_tracker/code
+TRACK_SCRIPT="$CODE_ROOT/obj_based_tracking_3day.py"
+ORGANIZE_SCRIPT="$CODE_ROOT/organize_tracks_3day.py"
+
+case "$DATASET" in ERA5|JRA3Q|MERRA2) ;; *) echo "Invalid dataset: $DATASET" >&2; exit 1;; esac
+case "$projection" in N0|N0_new|S0_new) ;; *) echo "Invalid projection: $projection" >&2; exit 1;; esac
+export WPMIP_DATA_ROOT="${WPMIP_DATA_ROOT:-/glade/work/mingshiy/WPMIP/wpmip_data}"
+case "$projection" in
+    N0) projection_export=NH_v0 ;;
+    N0_new) projection_export=NH_v1 ;;
+    S0_new) projection_export=SH_v1 ;;
+esac
+
+export DATASET
+REFERENCE_DIR="${REFERENCE_DIR:-/glade/work/mingshiy/WPMIP/extratropical_cyclone_tracker/data/${DATASET}_reference_${projection_export}}"
+export WPMIP_REFERENCE_TRACKS="$REFERENCE_DIR/tracks.txt"
+export WPMIP_REFERENCE_INDEX="$REFERENCE_DIR/track_indices.txt"
+# Python appends the projection suffix; do not append it twice here.
+export WPMIP_TRACKING_ROOT="$WPMIP_DATA_ROOT/_tracking_${DATASET}"
+mkdir -p "${WPMIP_TRACKING_ROOT}_${projection}"
+# Forecast input and grid remain projection-specific, using Python defaults.
+# Retracking uses the selected reference dataset's projected SLP archive.
+AC_ROOT=/glade/work/mingshiy/AC_Tracking/1940-2025/alexcrawford0927-cyclonetracking-461c83b
+export WPMIP_ERA5_SLP_GLOB="${WPMIP_ERA5_SLP_GLOB:-$AC_ROOT/SLP_projected_${DATASET}/monthly_EASE2_${projection}_100km_msl_Hourly_*.nc}"
+for file in "$WPMIP_REFERENCE_TRACKS" "$WPMIP_REFERENCE_INDEX"; do
+    [[ -f "$file" ]] || { echo "Missing reference file: $file" >&2; exit 1; }
+done
+if ! compgen -G "$WPMIP_ERA5_SLP_GLOB" >/dev/null; then
+    echo "No retracking input matches: $WPMIP_ERA5_SLP_GLOB" >&2; exit 1
+fi
+minima_kernel_shape=square
+min_filter_size=5
+pred_mode=3
+gradient_threshold=750 # Pa
+N_CPUS=5
+TRACK_WORKERS=5 # Parallel shifts; each tracking process handles models serially.
+tshifts=(0 6 12 18 24)
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+if (( TRACK_WORKERS < 1 || TRACK_WORKERS > N_CPUS )); then
+    echo "Invalid parallelism: TRACK_WORKERS=$TRACK_WORKERS N_CPUS=$N_CPUS" >&2; exit 1
+fi
+for script in "$TRACK_SCRIPT" "$ORGANIZE_SCRIPT"; do
+    if [[ ! -f "$script" ]]; then echo "Missing required script: $script" >&2; exit 1; fi
+done
+LOG_DIR="${PBS_O_WORKDIR:-$PWD}/tracking_logs/${DATASET}_${projection}/${PBS_JOBID:-manual}"
+mkdir -p "$LOG_DIR"
+export PYTHON TRACK_SCRIPT minima_kernel_shape min_filter_size pred_mode gradient_threshold projection LOG_DIR
+echo "WPMIP data root: $WPMIP_DATA_ROOT"
+echo "Starting 3-day tracking: dataset=$DATASET projection=$projection kernel=$minima_kernel_shape size=$min_filter_size pred=$pred_mode gt=$gradient_threshold Pa; shifts=${tshifts[*]}; shifts_parallel=$TRACK_WORKERS"
+printf '%s\n' "${tshifts[@]}" | xargs -r -n 1 -P "$TRACK_WORKERS" bash -c '
+    set -euo pipefail
+    ts="$1"
+    for ty in fixed variable; do
+        logfile="$LOG_DIR/shift${ts}h_${ty}.log"
+        echo "Starting shift=${ts}h mode=${ty} at $(date)"
+        if "$PYTHON" -u "$TRACK_SCRIPT" "$ts" "$ty" "$minima_kernel_shape" "$min_filter_size" "$pred_mode" "$gradient_threshold" "$projection" > "$logfile" 2>&1; then
+            echo "Finished shift=${ts}h mode=${ty} at $(date)"
+        else
+            status=$?
+            echo "FAILED shift=${ts}h mode=${ty}, exit=$status; see $logfile" >&2
+            exit "$status"
+        fi
+    done
+' _
+echo "Organizing 3-day tracks with $N_CPUS workers at $(date)"
+"$PYTHON" -u "$ORGANIZE_SCRIPT" "$minima_kernel_shape" "$min_filter_size" "$pred_mode" "$gradient_threshold" "$N_CPUS" "$projection"
+echo "All finished at $(date)"

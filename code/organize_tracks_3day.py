@@ -22,9 +22,35 @@ from pathlib import Path
 
 import numpy as np
 
+# Filesystem configuration (paths can be overridden without editing source).
+# Append N0, N0_new, or S0_new after the existing positional arguments.
+PROJECTION_CONFIG = sys.argv[-1] if len(sys.argv) > 1 and sys.argv[-1] in ('N0', 'N0_new', 'S0_new') else 'N0'
+DATASET = os.environ.get("DATASET", "ERA5").upper()
+
+if DATASET not in ('ERA5', 'JRA3Q', 'MERRA2'):
+    raise ValueError(f"Unsupported reference dataset: {DATASET}")
+
+# Tracking directory: dataset- and projection-specific.
 DATA_ROOT = Path(os.environ.get("WPMIP_DATA_ROOT", "./wpmip_data")).expanduser()
-ROOT = Path(os.environ.get("WPMIP_TRACKING_ROOT", str(DATA_ROOT / "_tracking"))).expanduser()
-INDEX_FILE = Path(os.environ.get("WPMIP_REFERENCE_INDEX", str(DATA_ROOT / "era5_tracks/processed_data/all_tracks_idxs_v2.txt"))).expanduser()
+ROOT = Path(os.environ.get("WPMIP_TRACKING_ROOT", str(DATA_ROOT / f"_tracking_{DATASET}"))).expanduser()
+ROOT = ROOT.with_name(ROOT.name + '_' + PROJECTION_CONFIG)
+
+PROJECTION_EXPORT_NAMES = {
+    'N0': 'NH_v0',
+    'N0_new': 'NH_v1',
+    'S0_new': 'SH_v1',
+}
+
+# Reference indices: dataset- and projection-specific.
+_REFERENCE_DIR = Path(f"/glade/work/mingshiy/WPMIP/extratropical_cyclone_tracker/data/{DATASET}_reference_{PROJECTION_EXPORT_NAMES[PROJECTION_CONFIG]}")
+INDEX_FILE = Path(os.environ.get("WPMIP_REFERENCE_INDEX", str(_REFERENCE_DIR / "track_indices.txt"))).expanduser()
+
+# Configuration diagnostics.
+print(f"Reference dataset: {DATASET}")
+print(f"Projection: {PROJECTION_CONFIG}")
+print(f"Tracking directory: {ROOT}")
+print(f"Reference indices: {INDEX_FILE}")
+
 
 minima_kernel_shape = 'square'
 min_filter_size = 5
@@ -98,21 +124,21 @@ def compile_track_csvs_to_txt(indir, ntracks, out_track_txt=None, out_idx_txt=No
     return row_start, n_missing
 
 
-def discover_track_directories(root=ROOT, era5_only=False, config_suffix=None):
+def discover_track_directories(root=ROOT, reference_only=False, config_suffix=None):
     """Find experiment directories for the requested filter/tracker configuration."""
     directories = []
-    era5_pattern = re.compile(r'era5_retracked_3day_fix-split_shift(\d+)h')
-    model_pattern = re.compile(r'model_tracks_3day_fix-split_shift(\d+)h_(fixed|variable)')
+    reference_pattern = re.compile(rf'{DATASET.lower()}_retracked_3day_shift(\d+)h')
+    model_pattern = re.compile(r'model_tracks_3day_shift(\d+)h_(fixed|variable)')
 
-    for parent in root.glob('era5_retracked_3day_fix-split_shift*h'):
-        match = era5_pattern.fullmatch(parent.name)
+    for parent in root.glob(f'{DATASET.lower()}_retracked_3day_shift*h'):
+        match = reference_pattern.fullmatch(parent.name)
         if match and (SHIFTS_HOURS is None or int(match.group(1)) in SHIFTS_HOURS):
             leaf = parent / config_suffix
             if leaf.is_dir():
-                directories.append((int(match.group(1)), 'ERA5', leaf))
+                directories.append((int(match.group(1)), DATASET, leaf))
 
-    if not era5_only:
-        for parent in root.glob('model_tracks_3day_fix-split_shift*h_*'):
+    if not reference_only:
+        for parent in root.glob('model_tracks_3day_shift*h_*'):
             match = model_pattern.fullmatch(parent.name)
             if not match:
                 continue
@@ -123,7 +149,7 @@ def discover_track_directories(root=ROOT, era5_only=False, config_suffix=None):
                 if leaf.is_dir() and leaf.name.endswith('-' + config_suffix):
                     directories.append((shift, mode, leaf))
 
-    return sorted(directories, key=lambda x: (x[0], x[1] != 'ERA5', x[1], str(x[2])))
+    return sorted(directories, key=lambda x: (x[0], x[1] != DATASET, x[1], str(x[2])))
 
 
 def process_directory(item, ntracks):
@@ -133,10 +159,10 @@ def process_directory(item, ntracks):
     return shift, mode, str(indir), nrows, n_missing
 
 
-def main(era5_only=False):
-    args = sys.argv[1:]
+def main(reference_only=False):
+    args = sys.argv[1:-1] if len(sys.argv) > 1 and sys.argv[-1] in ('N0', 'N0_new', 'S0_new') else sys.argv[1:]
     if len(args) not in (0, 3, 4, 5):
-        raise SystemExit(f'Usage: {sys.argv[0]} [MINIMA_KERNEL_SHAPE MIN_FILTER_SIZE PRED_MODE [GRADIENT_THRESHOLD_PA N_CPUS]]')
+        raise SystemExit(f'Usage: {sys.argv[0]} [MINIMA_KERNEL_SHAPE MIN_FILTER_SIZE PRED_MODE [GRADIENT_THRESHOLD_PA N_CPUS]] [N0|N0_new|S0_new]')
 
     kernel, size, mode = minima_kernel_shape, min_filter_size, pred_mode
     gt, n_cpus = gradient_threshold, N_CPUS
@@ -161,7 +187,7 @@ def main(era5_only=False):
     if not INDEX_FILE.is_file():
         raise FileNotFoundError(f"Missing reference index: {INDEX_FILE}. See CODE_USAGE.md.")
     ntracks = len(np.loadtxt(INDEX_FILE, dtype=np.int64, ndmin=2))
-    directories = discover_track_directories(era5_only=era5_only, config_suffix=config_suffix)
+    directories = discover_track_directories(reference_only=reference_only, config_suffix=config_suffix)
     pending, skipped = [], 0
 
     for item in directories:
@@ -176,7 +202,7 @@ def main(era5_only=False):
         pending.append(item)
 
     workers = min(n_cpus, len(pending))
-    print(f'Config={config_suffix}, ERA5 reference tracks={ntracks}', flush=True)
+    print(f'Config={config_suffix}, {DATASET} reference tracks={ntracks}', flush=True)
     print(f'Discovered={len(directories)}, pending={len(pending)}, skipped={skipped}, workers={workers}', flush=True)
     if not pending:
         return
@@ -200,4 +226,4 @@ def main(era5_only=False):
 
 
 if __name__ == '__main__':
-    main(era5_only=False)
+    main(reference_only=False)

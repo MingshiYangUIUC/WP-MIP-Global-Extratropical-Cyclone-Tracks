@@ -11,7 +11,7 @@ Usage (after configuring paths; see CODE_USAGE.md):
 Example:
     python obj_based_tracking_1day.py 12 variable square 5 3 750
 
-Inputs: original ERA5 reference track/index files, projected ERA5 SLP, projected
+Inputs: original DATASET reference track/index files, projected DATASET SLP, projected
 model SLP, and the EASE2 projection/terrain/grid-distance NetCDF file.
 Outputs: per-reference-cyclone CSV tracks within the configured tracking root.
 See CODE_USAGE.md for path variables, model selection, and compilation commands.
@@ -62,19 +62,67 @@ from skimage.morphology import disk
 
 import glob
 import os
+import sys
 from pathlib import Path
 from tqdm import tqdm
 
 from numba import njit
 
 # Filesystem configuration (paths can be overridden without editing source).
+# Append N0, N0_new, or S0_new after the existing positional arguments.
+PROJECTION_CONFIG = sys.argv[-1] if len(sys.argv) > 1 and sys.argv[-1] in ('N0', 'N0_new', 'S0_new') else 'N0'
+DATASET = os.environ.get("DATASET", "ERA5").upper()
+
+# Reference dataset and NetCDF variable.
+if DATASET == 'ERA5':
+    ncvar = 'MSL'
+elif DATASET == 'JRA3Q':
+    ncvar = 'prmsl-msl-an-gauss'
+elif DATASET == 'MERRA2':
+    ncvar = 'SLP'
+else:
+    raise ValueError(f"Unsupported reference dataset: {DATASET}")
+
+
+PROJECTION_EXPORT_NAMES = {
+    'N0': 'NH_v0',
+    'N0_new': 'NH_v1',
+    'S0_new': 'SH_v1',
+}
+
+# Tracking output: dataset- and projection-specific.
 DATA_ROOT = Path(os.environ.get("WPMIP_DATA_ROOT", "./wpmip_data")).expanduser()
-TRACKING_ROOT = Path(os.environ.get("WPMIP_TRACKING_ROOT", str(DATA_ROOT / "_tracking"))).expanduser()
-REFERENCE_TRACKS = Path(os.environ.get("WPMIP_REFERENCE_TRACKS", str(DATA_ROOT / "era5_tracks/processed_data/all_tracks_v2.txt"))).expanduser()
-REFERENCE_INDEX = Path(os.environ.get("WPMIP_REFERENCE_INDEX", str(DATA_ROOT / "era5_tracks/processed_data/all_tracks_idxs_v2.txt"))).expanduser()
-PROJECTION_FILE = Path(os.environ.get("WPMIP_PROJECTION_FILE", "./external/EASE2_N0_100km_Projection.nc")).expanduser()
-ERA5_SLP_GLOB = os.environ.get("WPMIP_ERA5_SLP_GLOB", "./external/SLP_projected/monthly_EASE2_N0_100km_msl_Hourly_*.nc")
-FORECAST_GLOB = os.environ.get("WPMIP_FORECAST_GLOB", "{data_root}/reproj_msl/msl_{model}_sl_*_reproj.nc")
+TRACKING_ROOT = Path(os.environ.get("WPMIP_TRACKING_ROOT", str(DATA_ROOT / f"_tracking_{DATASET}"))).expanduser()
+TRACKING_ROOT = TRACKING_ROOT.with_name(TRACKING_ROOT.name + '_' + PROJECTION_CONFIG)
+
+# Reference tracks: dataset- and projection-specific.
+_REFERENCE_DIR = Path(f"/glade/work/mingshiy/WPMIP/extratropical_cyclone_tracker/data/{DATASET}_reference_{PROJECTION_EXPORT_NAMES[PROJECTION_CONFIG]}")
+REFERENCE_TRACKS = Path(os.environ.get("WPMIP_REFERENCE_TRACKS", str(_REFERENCE_DIR / "tracks.txt"))).expanduser()
+REFERENCE_INDEX = Path(os.environ.get("WPMIP_REFERENCE_INDEX", str(_REFERENCE_DIR / "track_indices.txt"))).expanduser()
+
+# Projection grid: projection-specific, independent of dataset.
+_AC_ROOT = Path('/glade/work/mingshiy/AC_Tracking/1940-2025/alexcrawford0927-cyclonetracking-461c83b')
+_projection_dir = '_projdata' if PROJECTION_CONFIG == 'N0' else '_projdata_derived'
+_projection_pole = 'S0' if PROJECTION_CONFIG == 'S0_new' else 'N0'
+PROJECTION_FILE = Path(os.environ.get("WPMIP_PROJECTION_FILE", str(_AC_ROOT / _projection_dir / f'EASE2_{_projection_pole}_100km_Projection.nc'))).expanduser()
+
+# Reference SLP for retracking: dataset- and projection-specific.
+_DEFAULT_SLP_GLOB = str(_AC_ROOT / f'SLP_projected_{DATASET}' / f'monthly_EASE2_{PROJECTION_CONFIG}_100km_msl_Hourly_*.nc')
+DATASET_SLP_GLOB = os.environ.get("WPMIP_DATASET_SLP_GLOB", os.environ.get("WPMIP_ERA5_SLP_GLOB", _DEFAULT_SLP_GLOB))
+
+# Forecast SLP: projection-specific, independent of dataset.
+FORECAST_GLOB = os.environ.get("WPMIP_FORECAST_GLOB", "{data_root}/reproj_msl_" + PROJECTION_CONFIG + "/msl_{model}_sl_*_reproj.nc")
+
+# Configuration diagnostics.
+print(f"Reference dataset: {DATASET}")
+print(f"Projection: {PROJECTION_CONFIG}")
+print(f"Reference NetCDF variable: {ncvar}")
+print(f"Reference tracks: {REFERENCE_TRACKS}")
+print(f"Reference indices: {REFERENCE_INDEX}")
+print(f"Reference SLP glob: {DATASET_SLP_GLOB}")
+print(f"Projection file: {PROJECTION_FILE}")
+print(f"Forecast glob: {FORECAST_GLOB}")
+print(f"Tracking output: {TRACKING_ROOT}")
 
 DEFAULT_MODELS = (
     "oic_babj_ai_00",
@@ -429,7 +477,8 @@ def make_allowed_mask_from_elevation(
     Flexible option:
       elevation_da: xarray DataArray with lat/lon coords
     """
-    allowed = np.isfinite(LAT) & np.isfinite(LON) & (LAT >= 5.0)
+    latitude_allowed = LAT <= -5.0 if PROJECTION_CONFIG == 'S0_new' else LAT >= 5.0
+    allowed = np.isfinite(LAT) & np.isfinite(LON) & latitude_allowed
 
     if elevation_on_grid is not None:
         elev_arr = np.asarray(elevation_on_grid)
@@ -836,8 +885,8 @@ def run_tracker_from_start(
       first point = local minimum nearest to start
       later points = nearest valid local minimum to predicted/current center
 
-    pred_mode=3 uses the previous/current reference ERA5 positions to predict
-    only the second track point (0.75 * ERA5 6-h displacement from the detected
+    pred_mode=3 uses the previous/current reference DATASET positions to predict
+    only the second track point (0.75 * DATASET 6-h displacement from the detected
     first point); thereafter identical to pred_mode=2. With no reference motion,
     pred_mode=3 falls back to pred_mode=2.
     """
@@ -891,7 +940,7 @@ def run_tracker_from_start(
         if pred_mode == 3 and i == 1 and reference_motion_positions is not None:
             # Match pred_mode=2 exactly: reverse bearing (current -> previous),
             # then add 180 degrees and extrapolate 0.75 * displacement.
-            # Use ERA5 solely for the motion vector, NOT the forecast/retracked center.
+            # Use DATASET solely for the motion vector, NOT the forecast/retracked center.
             (ref_prev_lat, ref_prev_lon), (ref_curr_lat, ref_curr_lon) = reference_motion_positions
             d = haversine(ref_curr_lat, ref_curr_lon, ref_prev_lat, ref_prev_lon)
             b = get_bearing(ref_curr_lat, ref_curr_lon, ref_prev_lat, ref_prev_lon)
@@ -1147,10 +1196,10 @@ def choose_initialization(model_times, step_hours, original_genesis, shifted_gen
 
 
 def get_shifted_reference_start(reference_track, shift_steps):
-    """Return original and shifted ERA5 genesis information for BOTH workflows.
+    """Return original and shifted DATASET genesis information for BOTH workflows.
 
     The reference track has 6-hourly rows. A shift of N steps selects row N,
-    preserving the same cyclone ID in both ERA5 retracking and model tracking.
+    preserving the same cyclone ID in both DATASET retracking and model tracking.
     Return None if the selected reference center does not exist or is invalid.
     """
     if len(reference_track) <= shift_steps:
@@ -1164,7 +1213,7 @@ def get_shifted_reference_start(reference_track, shift_steps):
 
 
 def get_reference_motion_positions(reference_track, shift_steps):
-    """Return (previous, current) ERA5 lat/lon for a valid preceding 6-h step.
+    """Return (previous, current) DATASET lat/lon for a valid preceding 6-h step.
 
     None at genesis (shift 0), or if the reference points are missing/nonconsecutive.
     Used only at the FIRST tracking transition in pred_mode=3.
@@ -1185,7 +1234,7 @@ def get_reference_motion_positions(reference_track, shift_steps):
 
 
 def original_reference_time(reference_track):
-    """Original ERA5 genesis time, if available; used for -2 placeholders."""
+    """Original DATASET genesis time, if available; used for -2 placeholders."""
     if len(reference_track) and np.isfinite(reference_track[0, 0]):
         return pd.to_datetime(str(int(reference_track[0, 0])), format="%Y%m%d%H")
     return None
@@ -1195,8 +1244,8 @@ def make_placeholder(reference_time, status, step_index=None):
     """One-row placeholder with the same six CSV columns for both workflows.
 
     -1: cyclone not detected (step_index is one-based at attempted detection).
-    -2: no valid shifted ERA5 reference center (track too short/invalid).
-    -3: no eligible forecast initialization or ERA5 reanalysis target time.
+    -2: no valid shifted DATASET reference center (track too short/invalid).
+    -3: no eligible forecast initialization or DATASET reanalysis target time.
     """
     return pd.DataFrame({
         "time": [int(pd.Timestamp(reference_time).strftime("%Y%m%d%H")) if reference_time is not None else -2],
@@ -1241,21 +1290,22 @@ if __name__ == "__main__":
     genesis_shift_hours = 0
     init_mode = "variable"
 
-    if len(sys.argv) not in (1, 3, 6, 7):
+    argv = sys.argv[:-1] if len(sys.argv) > 1 and sys.argv[-1] in ('N0', 'N0_new', 'S0_new') else sys.argv
+    if len(argv) not in (1, 3, 6, 7):
         raise SystemExit(
-            f"Usage: {sys.argv[0]} [SHIFT_HOURS INIT_MODE [MINIMA_KERNEL_SHAPE MIN_FILTER_SIZE PRED_MODE [GRADIENT_THRESHOLD_PA]]]"
+            f"Usage: {sys.argv[0]} [SHIFT_HOURS INIT_MODE [MINIMA_KERNEL_SHAPE MIN_FILTER_SIZE PRED_MODE [GRADIENT_THRESHOLD_PA]]] [N0|N0_new|S0_new]"
         )
 
-    if len(sys.argv) >= 3:
-        genesis_shift_hours = int(sys.argv[1])
-        init_mode = sys.argv[2]
+    if len(argv) >= 3:
+        genesis_shift_hours = int(argv[1])
+        init_mode = argv[2]
 
-    if len(sys.argv) >= 6:
-        minima_kernel_shape = sys.argv[3].lower()
-        min_filter_size = int(sys.argv[4])
-        pred_mode = int(sys.argv[5])
-    if len(sys.argv) == 7:
-        gradient_threshold = float(sys.argv[6])
+    if len(argv) >= 6:
+        minima_kernel_shape = argv[3].lower()
+        min_filter_size = int(argv[4])
+        pred_mode = int(argv[5])
+    if len(argv) == 7:
+        gradient_threshold = float(argv[6])
 
     if genesis_shift_hours < 0 or genesis_shift_hours % 6 != 0:
         raise ValueError("genesis_shift_hours must be a nonnegative multiple of 6.")
@@ -1307,18 +1357,18 @@ if __name__ == "__main__":
         'Crawford projection variables have inconsistent shapes'
     print(f'Projection grid: {elevation_grid.shape}; x/y cell sizes in km')
 
-    for datamode in ['ERA5','forecast']:
-        if datamode == 'ERA5':
+    for datamode in ['DATASET','forecast']:
+        if datamode == 'DATASET':
             outdir = (
                 str(TRACKING_ROOT) + "/"
-                f"era5_retracked_fix-split_shift{genesis_shift_hours}h/"
+                f"{DATASET.lower()}_retracked_1day_shift{genesis_shift_hours}h/"
                 f"{config_suffix}"
             )
             os.makedirs(outdir, exist_ok=True)
-            lock_path = os.path.join(outdir, '.era5_tracking.lock')
+            lock_path = os.path.join(outdir, '.{DATASET.lower()}_tracking.lock')
 
             # Lock before checking completeness: parallel fixed/variable jobs
-            # cannot both regenerate the same ERA5 files.
+            # cannot both regenerate the same DATASET files.
             with open(lock_path, 'a+') as lock_file:
                 fcntl.flock(lock_file, fcntl.LOCK_EX)
                 try:
@@ -1328,22 +1378,24 @@ if __name__ == "__main__":
                     missing = [i for i in range(expected_tracks)
                                if not csv_completed(os.path.join(outdir, f'{i:05d}.csv'))]
                     if not missing:
-                        print(f'Skip ERA5: {expected_tracks} CSVs already completed in {outdir}', flush=True)
+                        print(f'Skip DATASET: {expected_tracks} CSVs already completed in {outdir}', flush=True)
                     else:
-                        print(f'ERA5: {len(missing)}/{expected_tracks} CSVs missing or header-only; resuming.', flush=True)
+                        print(f'DATASET: {len(missing)}/{expected_tracks} CSVs missing or header-only; resuming.', flush=True)
                         print('Loading Tracks')
                         TK_e5 = np.loadtxt(str(REFERENCE_TRACKS))
                         idx_e5 = np.loadtxt(str(REFERENCE_INDEX)).astype(np.int64)
                         tk_obj = [TK_e5[idx[0]:idx[1]] for idx in idx_e5]
                         print(len(tk_obj), 'tracks')
 
-                        print('Loading ERA5 reprojected MSL')
-                        # ERA5 input is six-hourly; retain 40 six-hourly steps from shifted genesis.
-                        era5_files = sorted(glob.glob(ERA5_SLP_GLOB))
-                        if not era5_files:
-                            raise FileNotFoundError(f"No ERA5 SLP files match: {ERA5_SLP_GLOB}")
-                        ds0 = xr.open_mfdataset(era5_files)
-                        ds0 = ds0.rename({'MSL':'msl','x':'u','y':'v'})
+                        print('Loading DATASET reprojected MSL')
+                        # DATASET input is six-hourly; retain 40 six-hourly steps from shifted genesis.
+                        dataset_files = sorted(glob.glob(DATASET_SLP_GLOB))
+                        if not dataset_files:
+                            raise FileNotFoundError(f"No DATASET SLP files match: {DATASET_SLP_GLOB}")
+                        ds0 = xr.open_mfdataset(dataset_files)
+
+                        ds0 = ds0.rename({ncvar:'msl','x':'u','y':'v'})
+
                         ds0 = ds0.assign_coords({
                             "lat": (("v", "u"), lat_grid),
                             "lon": (("v", "u"), lon_grid),
@@ -1353,18 +1405,18 @@ if __name__ == "__main__":
                         raw_times = pd.to_datetime(ds0['time'].values).values
                         if len(raw_times) > 1 and not np.all(np.diff(raw_times) == np.timedelta64(6, 'h')):
                             raise ValueError(
-                                'ERA5 projected SLP must have continuous 6-hourly time steps. '
+                                'DATASET projected SLP must have continuous 6-hourly time steps. '
                                 'Supply a six-hourly selection of the projected fields.'
                             )
                         ds0 = ds0.compute()
                         print(ds0['msl'].shape, ds0.nbytes / 1024**3)
 
                         # Avoid calling np.where(...) on every cyclone in the full hourly archive.
-                        era5_times = pd.to_datetime(ds0['time'].values)
-                        time_index = pd.Index(era5_times)
+                        dataset_times = pd.to_datetime(ds0['time'].values)
+                        time_index = pd.Index(dataset_times)
                         counts = defaultdict(int)
-                        print('Start ERA5 re-tracking; shift=', genesis_shift_hours)
-                        for i in tqdm(range(len(tk_obj)), desc='ERA5', dynamic_ncols=True):
+                        print('Start DATASET re-tracking; shift=', genesis_shift_hours)
+                        for i in tqdm(range(len(tk_obj)), desc='DATASET', dynamic_ncols=True):
                             outfile = os.path.join(outdir, f"{i:05d}.csv")
                             if csv_completed(outfile):
                                 counts['already_exists'] += 1
@@ -1379,16 +1431,16 @@ if __name__ == "__main__":
                                 continue
 
                             orig_time, shifted_time, start_lat, start_lon = reference_start
-                            # The matching timestamp and ERA5 center are IDENTICAL to those used
+                            # The matching timestamp and DATASET center are IDENTICAL to those used
                             # in the forecast workflow for this genesis_shift_hours setting.
                             i0 = time_index.get_indexer([shifted_time])[0]
                             if i0 < 0:
                                 track = make_placeholder(shifted_time, -3)
-                                counts['missing_era5_time'] += 1
+                                counts[f'missing_{DATASET.lower()}_time'] += 1
                                 save_track_csv(track, outfile)
                                 continue
 
-                            # Select 40 ERA5 analysis fields starting at the reference
+                            # Select 40 DATASET analysis fields starting at the reference
                             # center's valid time (now shifted, rather than real genesis).
                             ds_track = ds0.isel(time=slice(i0, i0 + 40))
                             track = track_from_xarray_object(
@@ -1415,7 +1467,7 @@ if __name__ == "__main__":
                             )
 
                             if len(track) == 0:
-                                # One-based original_step_index: 1 is the first ERA5 six-hourly
+                                # One-based original_step_index: 1 is the first DATASET six-hourly
                                 # field at the shifted reference time (not a forecast lead).
                                 track = make_placeholder(shifted_time, -1, step_index=1)
                                 counts['detection_failed'] += 1
@@ -1426,7 +1478,7 @@ if __name__ == "__main__":
 
                             save_track_csv(track, outfile)
 
-                        print('ERA5 tracking summary:', dict(counts))
+                        print('DATASET tracking summary:', dict(counts))
                         print_timing()
                         TIMING.clear()
                         ds0.close()
@@ -1438,7 +1490,7 @@ if __name__ == "__main__":
             models = selected_models()
             print(f"Processing {len(models)} configured models")
 
-            print('Loading ERA5 Tracks')
+            print('Loading DATASET Tracks')
 
             TK_e5 = np.loadtxt(str(REFERENCE_TRACKS))
             idx_e5 = np.loadtxt(str(REFERENCE_INDEX)).astype(np.int64)
@@ -1453,7 +1505,7 @@ if __name__ == "__main__":
                 # Skip model entirely if all track CSVs are already complete
                 outdir = (
                     str(TRACKING_ROOT) + "/"
-                    f"model_tracks_1day_fix-split_shift{genesis_shift_hours}h_{init_mode}/"
+                    f"model_tracks_1day_shift{genesis_shift_hours}h_{init_mode}/"
                     f"{model}-{config_suffix}"
                 )
 
@@ -1509,7 +1561,7 @@ if __name__ == "__main__":
                     reference_track = tk_obj[i]
                     reference_start = get_shifted_reference_start(reference_track, genesis_shift_steps)
                     if reference_start is None:
-                        # The SAME -2 condition is applied in ERA5 re-tracking.
+                        # The SAME -2 condition is applied in DATASET re-tracking.
                         track = make_placeholder(original_reference_time(reference_track), -2)
                         counts["short_reference"] += 1
                         save_track_csv(track, outfile)
