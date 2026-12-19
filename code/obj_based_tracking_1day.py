@@ -7,9 +7,9 @@ Methodological reference: Crawford's cyclone-tracking algorithm v13.2
 https://github.com/alexcrawford0927/cyclonetracking/tree/v13.2
 
 Usage (after configuring paths; see CODE_DESCRIPTION.md):
-    python obj_based_tracking_1day.py SHIFT_HOURS INIT_MODE square 5 3 750
+    python obj_based_tracking_1day.py SHIFT_HOURS INIT_MODE square 5 3 750 N0
 Example:
-    python obj_based_tracking_1day.py 12 variable square 5 3 750
+    python obj_based_tracking_1day.py 12 variable square 5 3 750 N0
 
 Inputs: original DATASET reference track/index files, projected DATASET SLP, projected
 model SLP, and the EASE2 projection/terrain/grid-distance NetCDF file.
